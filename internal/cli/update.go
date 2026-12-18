@@ -47,7 +47,7 @@ func (c *UpdateCheckCmd) Run() error {
 		return err
 	}
 
-	return displayUpdate(info, version.BinaryName, c.Format)
+	return displayUpdate(info, version.BinaryName, c.Format, "brew upgrade cimis")
 }
 
 // AutoUpdateCheck performs a background update check (for use at startup)

@@ -10,11 +10,16 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dl-alexandre/cimis-cli/internal/cli"
+	fleetcmd "github.com/dl-alexandre/cimis-cli/internal/fleetcmd"
 	cliver "github.com/dl-alexandre/cli-tools/version"
 )
 
 var (
-	autoUpdateCheck = cli.AutoUpdateCheck
+	autoUpdateCheck = func() {
+		if fleetcmd.AllowNotice() {
+			cli.AutoUpdateCheck()
+		}
+	}
 	checkForUpdates = cli.CheckForUpdates
 	exitProcess     = os.Exit
 )
@@ -29,20 +34,23 @@ type Globals struct {
 type CLI struct {
 	Globals
 
-	Version        VersionCmd        `cmd:"" help:"Show version information"`
-	CheckUpdates   CheckUpdatesCmd   `cmd:"" help:"Check for available updates"`
-	Init           InitCmd           `cmd:"" help:"Initialize a local CIMIS database"`
-	Fetch          FetchCmd          `cmd:"" help:"Fetch recent data for one station"`
-	FetchStreaming FetchStreamingCmd `cmd:"" help:"Fetch and store data using the streaming API"`
-	Ingest         IngestCmd         `cmd:"" help:"Ingest daily data into the local database"`
-	IngestOpt      IngestOptCmd      `cmd:"" help:"Ingest daily data using optimized encoding"`
-	Query          QueryCmd          `cmd:"" help:"Query locally stored data"`
-	Stats          StatsCmd          `cmd:"" help:"Show database statistics"`
-	Verify         VerifyCmd         `cmd:"" help:"Verify database contents"`
-	Profile        ProfileCmd        `cmd:"" help:"Profile CIMIS CLI operations"`
-	Register       RegisterCmd       `cmd:"" help:"Open the CIMIS registration page"`
-	Login          LoginCmd          `cmd:"" help:"Open the CIMIS login page"`
-	APIDocs        APIDocsCmd        `cmd:"" help:"Open CIMIS API documentation"`
+	Version          VersionCmd          `cmd:"" help:"Show version information"`
+	CheckUpdates     CheckUpdatesCmd     `cmd:"" help:"Check for available updates"`
+	Init             InitCmd             `cmd:"" help:"Initialize a local CIMIS database"`
+	Fetch            FetchCmd            `cmd:"" help:"Fetch recent data for one station"`
+	FetchStreaming   FetchStreamingCmd   `cmd:"" help:"Fetch and store data using the streaming API"`
+	Ingest           IngestCmd           `cmd:"" help:"Ingest daily data into the local database"`
+	IngestOpt        IngestOptCmd        `cmd:"" help:"Ingest daily data using optimized encoding"`
+	Query            QueryCmd            `cmd:"" help:"Query locally stored data"`
+	Stats            StatsCmd            `cmd:"" help:"Show database statistics"`
+	Verify           VerifyCmd           `cmd:"" help:"Verify database contents"`
+	Profile          ProfileCmd          `cmd:"" help:"Profile CIMIS CLI operations"`
+	Export           ExportCmd           `cmd:"" help:"Export locally stored daily weather data"`
+	IrrigationReport IrrigationReportCmd `cmd:"" help:"Summarize crop water demand from stored weather data"`
+	Schedule         ScheduleCmd         `cmd:"" help:"Manage local scheduled weather exports"`
+	Register         RegisterCmd         `cmd:"" help:"Open the CIMIS registration page"`
+	Login            LoginCmd            `cmd:"" help:"Open the CIMIS login page"`
+	APIDocs          APIDocsCmd          `cmd:"" help:"Open CIMIS API documentation"`
 }
 
 // parseCLI constructs a fresh parser so callers and tests can control output.
@@ -70,6 +78,7 @@ func normalizeLegacyFlags(args []string) []string {
 		"stations": {}, "year": {}, "start": {}, "end": {}, "concurrency": {}, "gzip": {}, "format": {}, "dry-run": {},
 		"perf": {}, "allocs": {}, "retries": {}, "out": {}, "compression": {}, "cache": {}, "cpu": {}, "heap": {},
 		"goroutines": {}, "mutex": {}, "duration": {}, "server": {}, "stats": {},
+		"name": {}, "cron": {}, "kc": {}, "effective-rainfall-mm": {}, "days-back": {},
 	}
 	normalized := make([]string, len(args))
 	for i, arg := range args {
@@ -86,6 +95,12 @@ func normalizeLegacyFlags(args []string) []string {
 }
 
 func main() {
+	(fleetcmd.Config{
+		Name: "cimis", Version: cliver.Version, Repository: "dl-alexandre/cimis-cli",
+		Model:       func() any { return &CLI{} },
+		Credentials: [][]string{{"CIMIS_APP_KEY"}},
+	}).Start()
+
 	if code := run(os.Args); code != 0 {
 		exitProcess(code)
 	}
@@ -115,7 +130,7 @@ func run(args []string) int {
 			printUsage()
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fleetcmd.Report(err, fleetcmd.MachineOutput(os.Args[1:], true))
 		var parseErr *kong.ParseError
 		if errors.As(err, &parseErr) && parseErr.Context != nil {
 			_ = parseErr.Context.PrintUsage(false)
@@ -123,7 +138,7 @@ func run(args []string) int {
 		return 1
 	}
 	if err := ctx.Run(&root.Globals); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fleetcmd.Report(err, fleetcmd.MachineOutput(os.Args[1:], true))
 		return 1
 	}
 	return 0
@@ -131,7 +146,7 @@ func run(args []string) int {
 
 func knownCommand(name string) bool {
 	switch name {
-	case "version", "check-updates", "init", "fetch", "fetch-streaming", "ingest", "ingest-opt", "query", "stats", "verify", "profile", "register", "login", "api-docs":
+	case "version", "check-updates", "init", "fetch", "fetch-streaming", "ingest", "ingest-opt", "query", "stats", "verify", "profile", "export", "irrigation-report", "schedule", "register", "login", "api-docs":
 		return true
 	default:
 		return false
