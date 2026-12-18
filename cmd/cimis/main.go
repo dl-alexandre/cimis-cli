@@ -10,7 +10,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dl-alexandre/cimis-cli/internal/cli"
-	fleetcmd "github.com/dl-alexandre/cimis-cli/internal/fleetcmd"
+	fleetcmd "github.com/dl-alexandre/cli-tools/command"
 	cliver "github.com/dl-alexandre/cli-tools/version"
 )
 

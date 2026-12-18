@@ -6,8 +6,8 @@ github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs
 github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/dl-alexandre/cimis-tsdb v1.0.0 h1:HU9YiZkHCXN4nCo5GpJPsLM+a0kOtNTnZeMupAGndTU=
 github.com/dl-alexandre/cimis-tsdb v1.0.0/go.mod h1:OrbQqAaR9QcJtahDdVzjUEHXjmexRTApJWAk046edbA=
-github.com/dl-alexandre/cli-tools v0.1.0 h1:p3z+xLmEthGWnIWrA9gVSmNIPfkdwZzH2Psu+3tizDI=
-github.com/dl-alexandre/cli-tools v0.1.0/go.mod h1:S7fRXD5Qj4k8kztmlVEj29Z0+DhhAqqouiAVKI+KX60=
+github.com/dl-alexandre/cli-tools v0.1.1 h1:2p0jhgWpS7IzWtAMTu7FcyFiLG8CU7BwAaPWqJtp8rI=
+github.com/dl-alexandre/cli-tools v0.1.1/go.mod h1:1iZVJvucvkzAPxhA9yUQ9Yw7ILqeHiK7LIV7C+gEEIQ=
 github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUqJM=
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
 github.com/klauspost/compress v1.20.4 h1:dD0v/bvxtjCBqQu6sx1TNWkalEY5lNTIe+HY9w8TeNI=
