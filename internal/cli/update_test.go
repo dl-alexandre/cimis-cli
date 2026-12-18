@@ -53,7 +53,7 @@ func TestCheckForUpdatesUsesCheckerAndDisplay(t *testing.T) {
 	withFakeUpdateChecker(t, fake)
 
 	var displayCalled bool
-	displayUpdate = func(info *update.Info, binaryName string, format string) error {
+	displayUpdate = func(info *update.Info, binaryName string, format string, installCommand string) error {
 		displayCalled = true
 		if info != fake.info {
 			t.Fatal("display received unexpected update info")
@@ -82,7 +82,7 @@ func TestCheckForUpdatesPropagatesErrors(t *testing.T) {
 	fake := &fakeUpdateChecker{err: errors.New("network down")}
 	withFakeUpdateChecker(t, fake)
 
-	displayUpdate = func(info *update.Info, binaryName string, format string) error {
+	displayUpdate = func(info *update.Info, binaryName string, format string, installCommand string) error {
 		t.Fatal("displayUpdate should not run when check fails")
 		return nil
 	}

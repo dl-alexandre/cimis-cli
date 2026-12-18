@@ -13,6 +13,9 @@ Built on top of the [cimis-tsdb](https://github.com/dl-alexandre/cimis-tsdb) hig
 - **Query**: Fast queries with optional caching and performance metrics
 - **Batch Operations**: Process multiple stations in parallel with worker pools
 - **Monitoring**: Built-in performance profiling and cache statistics
+- **Weather Exports**: Export locally stored daily weather records to CSV or JSON
+- **Irrigation Reports**: Summarize crop ET and net irrigation need for a date range
+- **Scheduled Exports**: Save reusable export definitions for an external scheduler
 
 ## Installation
 
@@ -153,6 +156,57 @@ cimis profile \
   -mem-profile mem.prof
 ```
 
+#### Local Weather Export and Irrigation Report
+
+Export daily records already stored in the local CIMIS database:
+
+```bash
+cimis export --stations "2,5" \
+  --start 2024-06-01 --end 2024-06-30 \
+  --format csv --out exports/june.csv
+```
+
+Dates are inclusive. Use `--format json` for JSON output, or omit `--out` to
+write to standard output.
+
+Create an irrigation summary from a station's stored daily reference ET. The
+crop coefficient is applied to each day's ET; effective rainfall is supplied
+as a period total in millimeters:
+
+```bash
+cimis irrigation-report --station 2 \
+  --start 2024-06-01 --end 2024-06-30 \
+  --kc 0.85 --effective-rainfall-mm 4.0 \
+  --out reports/field-2-june.json
+```
+
+Net irrigation need is `max(total reference ET × crop coefficient − effective
+rainfall, 0)`. Reports include daily reference and crop ET values.
+
+#### Saved Export Schedules
+
+Save a recurring export definition locally:
+
+```bash
+cimis --data-dir ./data schedule add morning \
+  --cron "0 6 * * *" --stations "2,5" --days-back 7 \
+  --format csv --out "exports/weather-{date}.csv"
+cimis --data-dir ./data schedule list
+```
+
+This stores a JSON definition under `data/schedules/`; it does not install a
+crontab, launchd job, or other background schedule. To activate it, configure
+your scheduler to invoke the one-shot runner at the saved cadence. For cron,
+the equivalent command is:
+
+```cron
+0 6 * * * cimis --data-dir /path/to/data schedule run morning
+```
+
+The default output path is `data/exports/<name>-{date}.csv`. The `{date}` token
+is replaced with the UTC run date. `schedule remove <name>` deletes the local
+definition.
+
 ## Commands Reference
 
 | Command | Description |
@@ -167,6 +221,9 @@ cimis profile \
 | `stats` | Show database statistics |
 | `verify` | Verify chunk integrity |
 | `profile` | Performance profiling |
+| `export` | Export locally stored daily weather data as CSV or JSON |
+| `irrigation-report` | Summarize reference ET, crop ET, and estimated net irrigation need |
+| `schedule` | Add, list, run, or remove local export definitions |
 
 ## Configuration
 
