@@ -58,8 +58,9 @@ type ScheduleAddCmd struct {
 	Cron     string `help:"Five-field cron expression for an external scheduler" name:"cron" required:""`
 	Stations string `help:"Station IDs as CSV or ranges" name:"stations" required:""`
 	DaysBack int    `help:"Number of recent days to export each run" name:"days-back" default:"7"`
-	Format   string `help:"Output format: csv or json" name:"format" default:"csv"`
-	Out      string `help:"Output path; {date} is replaced with the run date" name:"out"`
+	// This configures future files. Do not advertise it as a JSON response flag.
+	Format string `help:"File format for future scheduled exports" name:"format" default:"csv"`
+	Out    string `help:"Output path; {date} is replaced with the run date" name:"out"`
 }
 
 type ScheduleListCmd struct{}
@@ -551,9 +552,10 @@ func validScheduleName(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
-			return false
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			continue
 		}
+		return false
 	}
 	return true
 }

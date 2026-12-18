@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -142,5 +143,24 @@ func addDailyFixture(t *testing.T, dataDir string, station uint16, records []typ
 	}
 	if err := store.SaveChunk(chunk); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestScheduleAddRejectsJSONResponseBeforeSaving(t *testing.T) {
+	if os.Getenv("CIMIS_TEST_SCHEDULE_JSON") == "1" {
+		os.Args = []string{"cimis", "--output", "json", "schedule", "add", "morning", "--cron", "0 6 * * *", "--stations", "2"}
+		main()
+		return
+	}
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestScheduleAddRejectsJSONResponseBeforeSaving$")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CIMIS_TEST_SCHEDULE_JSON=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), "does not declare JSON output") {
+		t.Fatalf("expected a usage error before saving the schedule, got %v, %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data", "schedules", "morning.json")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected schedule file or stat error: %v", err)
 	}
 }
