@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dl-alexandre/agweather-go/cimis"
 	"github.com/dl-alexandre/cimis-tsdb/types"
 )
 
@@ -65,7 +66,7 @@ func NewOptimizedClient(appKey string) *OptimizedClient {
 			Transport: OptimizedHTTPTransport(),
 			Timeout:   streamingTimeout,
 		},
-		baseURL: BaseURL,
+		baseURL: cimis.BaseURL,
 		bufferPool: sync.Pool{
 			New: func() interface{} {
 				return make([]byte, readBufferSize)
@@ -102,15 +103,7 @@ func (m *FetchMetrics) String() string {
 }
 
 // StreamingDailyRecord is a minimal struct for streaming JSON decode.
-type StreamingDailyRecord struct {
-	Date          string                   `json:"Date"`
-	DayAirTmpAvg  *MinimalMeasurementValue `json:"DayAirTmpAvg,omitempty"`
-	DayAsceEto    *MinimalMeasurementValue `json:"DayAsceEto,omitempty"`
-	DayWindSpdAvg *MinimalMeasurementValue `json:"DayWindSpdAvg,omitempty"`
-	DayRelHumAvg  *MinimalMeasurementValue `json:"DayRelHumAvg,omitempty"`
-	DaySolRadAvg  *MinimalMeasurementValue `json:"DaySolRadAvg,omitempty"`
-	DayPrecip     *MinimalMeasurementValue `json:"DayPrecip,omitempty"`
-}
+type StreamingDailyRecord = MinimalDailyRecord
 
 // StreamingProvider wraps records for streaming decode.
 type StreamingProvider struct {
@@ -119,24 +112,24 @@ type StreamingProvider struct {
 
 // FetchDailyDataStreaming retrieves daily data with streaming JSON decode.
 // This minimizes memory allocations compared to the standard FetchDailyData.
-func (c *OptimizedClient) FetchDailyDataStreaming(stationID int, startDate, endDate string) ([]types.DailyRecord, *FetchMetrics, error) {
+func (c *OptimizedClient) FetchDailyDataStreaming(stationID int, startDate, endDate string) (DailyObservations, *FetchMetrics, error) {
 	metrics := &FetchMetrics{}
 	start := time.Now()
 
 	// Build URL
 	params := url.Values{}
 	params.Set("stationNbrs", strconv.Itoa(stationID))
-	params.Set("startDate", NormalizeCIMISDate(startDate))
-	params.Set("endDate", NormalizeCIMISDate(endDate))
+	params.Set("startDate", cimis.NormalizeCIMISDate(startDate))
+	params.Set("endDate", cimis.NormalizeCIMISDate(endDate))
 	params.Set("isHourly", "false")
-	params.Set("dataItems", DailyDataItems)
+	params.Set("dataItems", cimis.DailyDataItems)
 	params.Set("unitOfMeasure", "M")
 
 	// Create request with context for cancellation
 	ctx, cancel := context.WithTimeout(context.Background(), streamingTimeout)
 	defer cancel()
 
-	req, requestURL, err := newCIMISRequest(ctx, c.baseURL, stationDataByNumberPath, params, c.appKey)
+	req, requestURL, err := cimis.NewRequest(ctx, c.baseURL, cimis.StationDataByNumberPath, params, c.appKey)
 	if err != nil {
 		return nil, metrics, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -156,7 +149,7 @@ func (c *OptimizedClient) FetchDailyDataStreaming(stationID int, startDate, endD
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, metrics, apiError(resp.StatusCode, requestURL, body)
+		return nil, metrics, cimis.ResponseError(resp.StatusCode, requestURL, body)
 	}
 
 	// Stream decode with bufio for reduced syscalls
@@ -178,7 +171,7 @@ func (c *OptimizedClient) FetchDailyDataStreaming(stationID int, startDate, endD
 }
 
 // streamDecodeDaily performs streaming JSON decode to minimize allocations.
-func (c *OptimizedClient) streamDecodeDaily(r io.Reader, stationID uint16) ([]types.DailyRecord, error) {
+func (c *OptimizedClient) streamDecodeDaily(r io.Reader, stationID uint16) (DailyObservations, error) {
 	dec := json.NewDecoder(r)
 
 	// Navigate to Data.Providers
@@ -198,12 +191,12 @@ func (c *OptimizedClient) streamDecodeDaily(r io.Reader, stationID uint16) ([]ty
 				}
 
 				// Convert streaming records to binary format
-				var records []types.DailyRecord
+				var records DailyObservations
 				for _, provider := range providers {
 					for _, sdr := range provider.Records {
 						record := c.streamingToDailyRecord(sdr, stationID)
 						if record.Timestamp > 0 { // Valid record
-							records = append(records, record)
+							records = append(records, DailyObservation{DailyRecord: record, DayPrecip: sdr.DayPrecip})
 						}
 					}
 				}
@@ -272,7 +265,7 @@ func (c *OptimizedClient) streamingToDailyRecord(sdr StreamingDailyRecord, stati
 // BatchFetchResult holds results from parallel fetches.
 type BatchFetchResult struct {
 	StationID uint16
-	Records   []types.DailyRecord
+	Records   DailyObservations
 	Metrics   *FetchMetrics
 	Error     error
 }

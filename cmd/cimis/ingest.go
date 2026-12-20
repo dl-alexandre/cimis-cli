@@ -11,9 +11,11 @@ import (
 )
 
 type IngestCmd struct {
-	Station     int `help:"Station ID" name:"station"`
-	Year        int `help:"Year to ingest (defaults to current year)" name:"year"`
-	Compression int `help:"Compression level (1-16)" name:"compression" default:"1"`
+	RefreshPrecip bool   `help:"Refresh precipitation for a stored year without replacing its weather chunk" name:"refresh-precip"`
+	CDECStation   string `help:"Secondary hourly RAINTIP station (auto maps 263 to DR2, off disables)" name:"cdec-station" default:"auto"`
+	Station       int    `help:"Station ID" name:"station"`
+	Year          int    `help:"Year to ingest (defaults to current year)" name:"year"`
+	Compression   int    `help:"Compression level (1-16)" name:"compression" default:"1"`
 }
 
 func runIngest(dataDir, appKey string, args []string) error {
@@ -32,10 +34,14 @@ func runIngestOptions(dataDir, appKey string, options IngestCmd) error {
 	if appKey == "" {
 		return fmt.Errorf("CIMIS app key required")
 	}
-	if options.Station == 0 {
+	if options.Station < 1 || options.Station > 65535 {
 		return fmt.Errorf("station ID required")
 	}
 
+	gauge, err := rainGauge(uint16(options.Station), options.CDECStation)
+	if err != nil {
+		return err
+	}
 	if options.Year == 0 {
 		options.Year = time.Now().Year()
 	}
@@ -58,8 +64,14 @@ func runIngestOptions(dataDir, appKey string, options IngestCmd) error {
 	}
 
 	// Check if chunk already exists
-	exists, _ := store.ChunkExists(uint16(options.Station), options.Year, "daily")
-	if exists {
+	exists, err := store.ChunkExists(uint16(options.Station), options.Year, "daily")
+	if err != nil {
+		return err
+	}
+	if !exists && options.RefreshPrecip {
+		return fmt.Errorf("refresh-precip requires an existing daily chunk")
+	}
+	if exists && !options.RefreshPrecip {
 		fmt.Printf("Chunk for station %d year %d already exists. Skipping.\n", options.Station, options.Year)
 		return nil
 	}
@@ -86,15 +98,12 @@ func runIngestOptions(dataDir, appKey string, options IngestCmd) error {
 		return nil
 	}
 
-	// Write chunk
-	chunkInfo, err := writer.WriteDailyChunk(uint16(options.Station), options.Year, records)
-	if err != nil {
-		return fmt.Errorf("failed to write chunk: %w", err)
+	if options.RefreshPrecip {
+		return refreshRain(dataDir, uint16(options.Station), options.Year, records, gauge)
 	}
-
-	// Save metadata
-	if err := saveChunkMetadata(store, chunkInfo); err != nil {
-		return fmt.Errorf("failed to save chunk metadata: %w", err)
+	chunkInfo, err := storeDaily(store, writer, uint16(options.Station), options.Year, records, gauge)
+	if err != nil {
+		return err
 	}
 
 	// Print summary

@@ -6,6 +6,8 @@ A command-line tool for fetching, storing, and querying California Irrigation Ma
 
 Built on top of the [cimis-tsdb](https://github.com/dl-alexandre/cimis-tsdb) high-performance time-series storage library.
 
+See the [shared Go weather library](https://github.com/dl-alexandre/agweather-go) for station catalogs, provider clients and multi-source daily observations.
+
 ## Features
 
 - **Fetch Data**: Download weather data from CIMIS API with streaming and retry support
@@ -19,32 +21,23 @@ Built on top of the [cimis-tsdb](https://github.com/dl-alexandre/cimis-tsdb) hig
 
 ## Installation
 
-```bash
-go install github.com/dl-alexandre/cimis-cli/cmd/cimis@latest
+On macOS or Linux, install the prebuilt CLI with Homebrew.
+
+```sh
+brew install dl-alexandre/tap/cimis
+cimis version
 ```
 
-Or build from source:
+Windows binaries are available in the [release downloads](https://github.com/dl-alexandre/cimis-cli/releases).
+The release binaries include SQLite support. Building from source requires
+Go 1.26 or later, a C compiler, and access to the private `cimis-tsdb` module.
 
-```bash
+```sh
 git clone https://github.com/dl-alexandre/cimis-cli
 cd cimis-cli
-make build
+GOPRIVATE=github.com/dl-alexandre/cimis-tsdb make build
 ```
 
-Dependency note:
-
-- This repository expects `cimis-tsdb` at `./_deps/cimis-tsdb` (see `go.mod` replace rule).
-- CI checks out the dependency into that path.
-- Local development should mirror the same layout for deterministic builds.
-- Now supports Linux, macOS, and Windows (cross-platform file locking)
-
-For a **pure-Go build** (no C compiler required):
-
-```bash
-make build-pure
-```
-
-The pure-Go build only compiles the `internal/api` package. The full CLI requires CGO/SQLite.
 See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for build instructions.
 
 ## Setup
@@ -84,6 +77,48 @@ cimis stats
 # Verify chunk integrity
 cimis verify
 ```
+
+### Daily precipitation and CDEC fallback
+
+Use the CIMIS API key from setup for ingestion. On Smith River station 263,
+the CLI automatically checks [Dr Fine Bridge 2 (DR2)](https://cdec.water.ca.gov/dynamicapp/staMeta?station_id=DR2)
+for gaps in daily precipitation. CDEC needs no additional key. Other CIMIS
+stations use CIMIS alone unless you select a nearby gauge.
+
+```bash
+# New station-year
+cimis ingest --station 263 --year 2026
+
+# Backfill or refresh rain for an existing daily chunk
+cimis ingest --station 263 --year 2026 --refresh-precip
+
+# Inspect the saved observations offline
+cimis export --stations 263 --start 2026-12-13 --end 2026-12-19 --format json
+```
+
+- Use `--cdec-station off` to disable fallback or `--cdec-station DR2` to
+  choose a CDEC station with hourly cumulative RAINTIP sensor 16. The option
+  applies to `ingest`, `ingest-opt`, and `fetch-streaming`. An explicit gauge
+  requires one CIMIS station per invocation.
+- Every CIMIS daily row keeps its usable precipitation, including zero.
+  Missing, invalid or incomplete amounts (including [QC codes](https://cimis.water.ca.gov/docs/CurrentFlags.pdf)
+  I, M, S, N and H) qualify for fallback. Other numeric values retain their
+  original flags. CDEC fills precipitation only on existing CIMIS dates.
+- CDEC rain is the change in inches between consecutive midnights in Pacific
+  standard time, converted to millimeters. All 25 hourly readings must be
+  present, unflagged and nondecreasing. A reset, gap or service failure
+  leaves the amount unknown. A refresh preserves usable values during outages.
+- Store each `.rain.json` file alongside its corresponding `.zst` file when
+  copying a dataset. Older chunks remain readable with unknown precipitation.
+  `--refresh-precip` updates only dates in an existing daily chunk and leaves
+  its weather measurements untouched.
+
+Daily queries, CSV/JSON exports and irrigation reports show the selected
+rainfall and source. Exports and reports include `precipitation_mm`,
+`precipitation_source`, `cimis_precipitation_mm`, `cimis_precipitation_qc`,
+`cdec_station` and `cdec_precipitation_qc`. Unknown amounts are blank in CSV
+and `null` in JSON. Measured rainfall is separate from the effective rainfall
+used in irrigation calculations.
 
 ### Advanced Features
 
@@ -133,13 +168,13 @@ Evictions: 0
 
 #### Optimized Ingestion
 
-Use the optimized ingest command for better performance:
+This command writes a standalone optimized file and its precipitation companion.
+Use `ingest` or `fetch-streaming` for the indexed database used by queries and exports.
 
 ```bash
 cimis ingest-opt \
-  -stations 1-100 \
+  -station 263 \
   -year 2024 \
-  -concurrency 16 \
   -compression 3
 ```
 

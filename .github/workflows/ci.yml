@@ -141,16 +141,17 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Compile the pure Go path
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/cimis-pure" ./cmd/cimis
+
       - name: Build CGO binary
         run: make build
 
-      - name: Build pure Go path
-        run: make build-pure
-
-      - name: Verify version metadata
+      - name: Verify version and SQLite storage
         run: |
-          make build-pure
           ./build/cimis version | grep -F "cimis"
+          ./build/cimis init --data-dir "$RUNNER_TEMP/cimis"
+          test -s "$RUNNER_TEMP/cimis/metadata.sqlite3"
 
       - name: Generate checksums
         run: make checksums

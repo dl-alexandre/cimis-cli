@@ -154,6 +154,10 @@ func runQueryOptions(dataDir string, options QueryCmd) error {
 				fmt.Printf("Warning: failed to read chunk %d: %v\n", chunk.Year, err)
 				continue
 			}
+			rain, err := loadRain(dailyPath(dataDir, chunk.StationID, chunk.Year))
+			if err != nil {
+				return err
+			}
 			// Filter by timestamp range
 			filterStart := time.Now()
 			startTs := uint32(start.Sub(api.Epoch).Hours() / 24)
@@ -164,12 +168,12 @@ func runQueryOptions(dataDir string, options QueryCmd) error {
 					totalRecords++
 					if totalRecords <= 10 {
 						ts := api.Epoch.Add(time.Duration(r.Timestamp) * 24 * time.Hour)
-						fmt.Printf("  %s: Temp=%.1f°C ET=%.2fmm Wind=%.1fm/s Humidity=%d%%\n",
+						fmt.Printf("  %s: Temp=%.1f°C ET=%.2fmm Wind=%.1fm/s Humidity=%d%% Rain=%s\n",
 							ts.Format("2006-01-02"),
 							float64(r.Temperature)/10.0,
 							float64(r.ET)/100.0,
 							float64(r.WindSpeed)/10.0,
-							r.Humidity)
+							r.Humidity, rain[ts.Format(time.DateOnly)])
 					}
 				}
 			}
