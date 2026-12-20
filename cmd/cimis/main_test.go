@@ -1159,7 +1159,7 @@ func TestFetchStationStreamingWritesAndSkipsExistingChunk(t *testing.T) {
 	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
 
-	result := fetchStationStreaming(client, store, writer, 2, start, end, "v1", false, 0)
+	result := fetchStationStreaming(client, store, writer, 2, start, end, "", false, 0)
 	if !result.success {
 		t.Fatalf("fetchStationStreaming failed: %v", result.err)
 	}
@@ -1170,7 +1170,7 @@ func TestFetchStationStreamingWritesAndSkipsExistingChunk(t *testing.T) {
 		t.Fatalf("requestCount = %d, want 1", requestCount)
 	}
 
-	result = fetchStationStreaming(client, store, writer, 2, start, end, "v1", false, 0)
+	result = fetchStationStreaming(client, store, writer, 2, start, end, "", false, 0)
 	if !result.success {
 		t.Fatalf("existing chunk result failed: %v", result.err)
 	}
@@ -1205,7 +1205,7 @@ func TestFetchStationStreamingFailure(t *testing.T) {
 	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
 
-	result := fetchStationStreaming(client, store, writer, 2, start, end, "v1", true, 0)
+	result := fetchStationStreaming(client, store, writer, 2, start, end, "", true, 0)
 	if result.success {
 		t.Fatal("expected failed result")
 	}
@@ -1253,7 +1253,7 @@ func TestFetchStationStreamingRetriesThenSucceeds(t *testing.T) {
 	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
 
-	result := fetchStationStreaming(client, store, writer, 2, start, end, "v1", false, 1)
+	result := fetchStationStreaming(client, store, writer, 2, start, end, "", false, 1)
 	if !result.success {
 		t.Fatalf("fetchStationStreaming retry result failed: %v", result.err)
 	}
@@ -1288,7 +1288,7 @@ func TestFetchStationStreamingWriteAndSaveErrors(t *testing.T) {
 		client := api.NewOptimizedClient("test-key")
 		client.SetBaseURL(server.URL)
 
-		result := fetchStationStreaming(client, store, writer, 2, start, end, "v1", false, 0)
+		result := fetchStationStreaming(client, store, writer, 2, start, end, "", false, 0)
 		if result.success || result.err == nil {
 			t.Fatalf("expected write error result, got %+v", result)
 		}
@@ -1312,7 +1312,7 @@ func TestFetchStationStreamingWriteAndSaveErrors(t *testing.T) {
 		client := api.NewOptimizedClient("test-key")
 		client.SetBaseURL(server.URL)
 
-		result := fetchStationStreaming(client, store, writer, 2, start, end, "v1", false, 0)
+		result := fetchStationStreaming(client, store, writer, 2, start, end, "", false, 0)
 		if result.success || result.err == nil {
 			t.Fatalf("expected save metadata error result, got %+v", result)
 		}

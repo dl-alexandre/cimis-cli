@@ -12,9 +12,10 @@ import (
 )
 
 type IngestOptCmd struct {
-	Station     int `help:"Station ID" name:"station"`
-	Year        int `help:"Year to ingest (defaults to current year)" name:"year"`
-	Compression int `help:"Compression level (1-22)" name:"compression" default:"1"`
+	CDECStation string `help:"Secondary hourly RAINTIP station (auto maps 263 to DR2, off disables)" name:"cdec-station" default:"auto"`
+	Station     int    `help:"Station ID" name:"station"`
+	Year        int    `help:"Year to ingest (defaults to current year)" name:"year"`
+	Compression int    `help:"Compression level (1-22)" name:"compression" default:"1"`
 }
 
 var (
@@ -43,10 +44,14 @@ func runIngestOptimizedOptions(dataDir, appKey string, options IngestOptCmd) err
 	if appKey == "" {
 		return fmt.Errorf("CIMIS app key required")
 	}
-	if options.Station == 0 {
+	if options.Station < 1 || options.Station > 65535 {
 		return fmt.Errorf("station ID required")
 	}
 
+	gauge, err := rainGauge(uint16(options.Station), options.CDECStation)
+	if err != nil {
+		return err
+	}
 	if options.Year == 0 {
 		options.Year = time.Now().Year()
 	}
@@ -79,7 +84,7 @@ func runIngestOptimizedOptions(dataDir, appKey string, options IngestOptCmd) err
 	}
 
 	// Use optimized encoding
-	cd := storage.ExtractColumns(records)
+	cd := storage.ExtractColumns(records.Weather())
 	optData, meta, err := optimizeColumns(cd, uint16(options.Station))
 	if err != nil {
 		return fmt.Errorf("failed to optimize columns: %w", err)
@@ -100,6 +105,10 @@ func runIngestOptimizedOptions(dataDir, appKey string, options IngestOptCmd) err
 	chunkPath := filepath.Join(stationDir, fmt.Sprintf("%d_optimized.zst", options.Year))
 	if err := os.WriteFile(chunkPath, compressed, 0644); err != nil {
 		return fmt.Errorf("failed to write chunk: %w", err)
+	}
+
+	if err := saveRain(chunkPath, collectRain(records, gauge)); err != nil {
+		return fmt.Errorf("save precipitation: %w", err)
 	}
 
 	// Calculate stats

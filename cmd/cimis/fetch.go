@@ -21,6 +21,7 @@ type FetchCmd struct {
 }
 
 type FetchStreamingCmd struct {
+	CDECStation string `help:"Secondary hourly RAINTIP station (auto maps 263 to DR2, off disables)" name:"cdec-station" default:"auto"`
 	Stations    string `help:"CSV list or range (e.g., '2,5,10' or '1-10')" name:"stations"`
 	Year        int    `help:"Year to fetch (defaults to current year)" name:"year"`
 	Start       string `help:"Start date YYYY-MM-DD (overrides year; MM/DD/YYYY also accepted)" name:"start"`
@@ -132,6 +133,20 @@ func runFetchStreamingOptions(dataDir, appKey string, options FetchStreamingCmd)
 	}
 
 	sortStations(stationList)
+	option := strings.ToUpper(strings.TrimSpace(options.CDECStation))
+	if len(stationList) > 1 && option != "" && option != "AUTO" && option != "OFF" {
+		return fmt.Errorf("an explicit cdec-station requires a single CIMIS station")
+	}
+	gauges := make(map[int]string, len(stationList))
+	for _, sid := range stationList {
+		if sid < 1 || sid > 65535 {
+			return fmt.Errorf("invalid station ID %d", sid)
+		}
+		gauges[sid], err = rainGauge(uint16(sid), option)
+		if err != nil {
+			return err
+		}
+	}
 
 	var startDate, endDate time.Time
 	if options.Start != "" && options.End != "" {
@@ -179,6 +194,7 @@ func runFetchStreamingOptions(dataDir, appKey string, options FetchStreamingCmd)
 	client := newOptimizedAPIClient(appKey)
 
 	type job struct {
+		gauge     string
 		stationID uint16
 	}
 
@@ -190,7 +206,7 @@ func runFetchStreamingOptions(dataDir, appKey string, options FetchStreamingCmd)
 			for j := range jobs {
 				m := fetchStationStreaming(
 					client, store, writer, j.stationID,
-					startDate, endDate, options.Format, options.DryRun, options.Retries,
+					startDate, endDate, j.gauge, options.DryRun, options.Retries,
 				)
 				results <- m
 			}
@@ -198,7 +214,7 @@ func runFetchStreamingOptions(dataDir, appKey string, options FetchStreamingCmd)
 	}
 
 	for _, sid := range stationList {
-		jobs <- job{stationID: uint16(sid)}
+		jobs <- job{stationID: uint16(sid), gauge: gauges[sid]}
 	}
 	close(jobs)
 
@@ -320,7 +336,7 @@ func fetchStationStreaming(
 	writer *storage.ChunkWriter,
 	stationID uint16,
 	startDate, endDate time.Time,
-	format string,
+	gauge string,
 	dryRun bool,
 	maxRetries int,
 ) stationFetchResult {
@@ -336,7 +352,7 @@ func fetchStationStreaming(
 		return m
 	}
 
-	var records []types.DailyRecord
+	var records api.DailyObservations
 	var err error
 	var fetchMetrics *api.FetchMetrics
 
@@ -380,21 +396,9 @@ func fetchStationStreaming(
 
 	if !dryRun && len(records) > 0 {
 		writeStart := time.Now()
-		_, err := writer.WriteDailyChunk(stationID, year, records)
+		_, err := storeDaily(store, writer, stationID, year, records, gauge)
 		m.write = time.Since(writeStart)
-
 		if err != nil {
-			m.success = false
-			m.err = err
-			m.totalTime = time.Since(totalStart)
-			return m
-		}
-
-		if err := saveChunkMetadata(store, &types.ChunkInfo{
-			StationID: stationID,
-			Year:      year,
-			DataType:  types.DataTypeDaily,
-		}); err != nil {
 			m.success = false
 			m.err = err
 			m.totalTime = time.Since(totalStart)

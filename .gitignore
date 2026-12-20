@@ -1,5 +1,6 @@
 # Binaries
 /build/
+/dist/
 /cimis
 *.exe
 *.dll
@@ -19,6 +20,7 @@ coverage.html
 *.sqlite
 *.db
 *.zst
+*.zst.rain.json
 
 # IDE
 .idea/

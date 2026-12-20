@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dl-alexandre/agweather-go"
 	"github.com/dl-alexandre/cimis-cli/internal/api"
 	"github.com/dl-alexandre/cimis-tsdb/metadata"
 	"github.com/dl-alexandre/cimis-tsdb/storage"
@@ -83,6 +84,7 @@ type weatherSchedule struct {
 }
 
 type weatherExportRecord struct {
+	Rainfall
 	StationID        uint16  `json:"station_id"`
 	Date             string  `json:"date"`
 	TemperatureC     float64 `json:"temperature_c"`
@@ -93,6 +95,7 @@ type weatherExportRecord struct {
 }
 
 type irrigationDay struct {
+	Rainfall
 	Date          string  `json:"date"`
 	ReferenceETMM float64 `json:"reference_et_mm"`
 	CropETMM      float64 `json:"crop_et_mm"`
@@ -207,6 +210,7 @@ func runExportOptions(dataDir string, options ExportCmd) (int, error) {
 		for _, record := range records {
 			date := api.Epoch.AddDate(0, 0, int(record.Timestamp))
 			rows = append(rows, weatherExportRecord{
+				Rainfall:  record.Rainfall,
 				StationID: record.StationID, Date: date.Format("2006-01-02"),
 				TemperatureC:     float64(record.Temperature) / 10,
 				ReferenceETMM:    float64(record.ET) / 100,
@@ -328,7 +332,12 @@ func parseReportDate(value string) (time.Time, error) {
 	return parsed.UTC(), nil
 }
 
-func readDailyRecords(dataDir string, station uint16, start, end time.Time) ([]types.DailyRecord, error) {
+type storedDay struct {
+	types.DailyRecord
+	Rainfall
+}
+
+func readDailyRecords(dataDir string, station uint16, start, end time.Time) ([]storedDay, error) {
 	store, err := metadata.NewStore(filepath.Join(dataDir, "metadata.sqlite3"))
 	if err != nil {
 		return nil, fmt.Errorf("open CIMIS metadata: %w", err)
@@ -339,16 +348,20 @@ func readDailyRecords(dataDir string, station uint16, start, end time.Time) ([]t
 		return nil, fmt.Errorf("find daily chunks for station %d: %w", station, err)
 	}
 	reader := storage.NewChunkReader(dataDir)
-	rows := make([]types.DailyRecord, 0)
+	rows := make([]storedDay, 0)
 	for _, chunk := range chunks {
 		records, err := reader.ReadDailyChunk(station, chunk.Year)
 		if err != nil {
 			return nil, fmt.Errorf("read station %d year %d: %w", station, chunk.Year, err)
 		}
+		rain, err := loadRain(dailyPath(dataDir, station, chunk.Year))
+		if err != nil {
+			return nil, err
+		}
 		for _, record := range records {
 			date := api.Epoch.AddDate(0, 0, int(record.Timestamp))
 			if !date.Before(start) && !date.After(end) {
-				rows = append(rows, record)
+				rows = append(rows, storedDay{record, rain[date.Format(time.DateOnly)]})
 			}
 		}
 	}
@@ -363,7 +376,8 @@ func writeWeatherExport(w io.Writer, records []weatherExportRecord, format strin
 		return encoder.Encode(records)
 	}
 	cw := csv.NewWriter(w)
-	if err := cw.Write([]string{"station_id", "date", "temperature_c", "reference_et_mm", "wind_speed_m_s", "relative_humidity_percent", "solar_radiation_mj_m2"}); err != nil {
+	if err := cw.Write([]string{"station_id", "date", "temperature_c", "reference_et_mm", "wind_speed_m_s", "relative_humidity_percent", "solar_radiation_mj_m2",
+		"precipitation_mm", "precipitation_source", "cimis_precipitation_mm", "cimis_precipitation_qc", "cdec_station", "cdec_precipitation_qc"}); err != nil {
 		return err
 	}
 	for _, record := range records {
@@ -374,6 +388,7 @@ func writeWeatherExport(w io.Writer, records []weatherExportRecord, format strin
 			strconv.FormatFloat(record.WindSpeedMS, 'f', 1, 64),
 			strconv.Itoa(int(record.RelativeHumidity)),
 			strconv.FormatFloat(record.SolarRadiationMJ, 'f', 1, 64),
+			rainNumber(record.MM), record.Source, rainNumber(record.CIMISMM), record.CIMISQC, record.Gauge, record.GaugeQC,
 		}
 		if err := cw.Write(row); err != nil {
 			return err
@@ -422,11 +437,16 @@ func runIrrigationReportOptions(dataDir string, options IrrigationReportCmd) err
 		cropET := referenceET * options.CropCoefficient
 		report.ReferenceETTotalMM += referenceET
 		report.Daily = append(report.Daily, irrigationDay{
-			Date: date.Format("2006-01-02"), ReferenceETMM: referenceET, CropETMM: cropET,
+			Rainfall: record.Rainfall,
+			Date:     date.Format("2006-01-02"), ReferenceETMM: referenceET, CropETMM: cropET,
 		})
 	}
-	report.CropETTotalMM = report.ReferenceETTotalMM * options.CropCoefficient
-	report.NetIrrigationNeedMM = math.Max(report.CropETTotalMM-report.EffectiveRainfallMM, 0)
+	estimate, err := weather.CalculateIrrigation(report.ReferenceETTotalMM, options.CropCoefficient, options.EffectiveRainfallMM)
+	if err != nil {
+		return err
+	}
+	report.CropETTotalMM = estimate.CropETMM
+	report.NetIrrigationNeedMM = estimate.NetNeedMM
 	data, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err

@@ -13,7 +13,10 @@ builds:
     main: ./cmd/cimis
     binary: cimis
     env:
-      - CGO_ENABLED=0
+      # The metadata store requires go-sqlite3. Build on macOS with the
+      # native SDK for both Darwin architectures and Zig for other targets.
+      - CGO_ENABLED=1
+      - 'CC={{ if eq .Os "darwin" }}clang{{ else }}zig cc -target {{ if eq .Arch "arm64" }}aarch64{{ else }}x86_64{{ end }}-{{ if eq .Os "linux" }}linux-musl -static{{ else }}windows-gnu{{ end }}{{ end }}'
     goos:
       - linux
       - darwin
@@ -32,10 +35,10 @@ builds:
 archives:
   - id: cimis
     name_template: "{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}"
-    format: tar.gz
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
     files:
       - LICENSE
       - README.md
@@ -100,6 +103,8 @@ brews:
     skip_upload: "{{ if index .Env \"HOMEBREW_TAP_TOKEN\" }}false{{ else }}true{{ end }}"
     test: |
       system "#{bin}/cimis", "version"
+      system "#{bin}/cimis", "init", "--data-dir", testpath/"data"
+      assert_path_exists testpath/"data/metadata.sqlite3"
     install: |
       bin.install "cimis"
 

@@ -197,7 +197,7 @@ func profileMemoryDuringIngest(stationID int, year int, dataDir string) {
 	time.Sleep(50 * time.Millisecond)
 
 	processStart := time.Now()
-	cd := storage.ExtractColumns(records)
+	cd := storage.ExtractColumns(records.Weather())
 	optData, _, err := optimizeColumns(cd, uint16(stationID))
 	if err != nil {
 		logFatalf("Failed to optimize columns: %v", err)
@@ -214,7 +214,12 @@ func profileMemoryDuringIngest(stationID int, year int, dataDir string) {
 	stationDir := filepath.Join(dataDir, "stations", fmt.Sprintf("%03d", stationID))
 	os.MkdirAll(stationDir, 0755)
 	chunkPath := filepath.Join(stationDir, fmt.Sprintf("%d_optimized.zst", year))
-	os.WriteFile(chunkPath, compressed, 0644)
+	if err := os.WriteFile(chunkPath, compressed, 0644); err != nil {
+		logFatalf("Write profile chunk: %v", err)
+	}
+	if err := saveRain(chunkPath, collectRain(records, "")); err != nil {
+		logFatalf("Write profile precipitation: %v", err)
+	}
 	writeDuration := time.Since(writeStart)
 
 	// Force GC to get clean memory stats

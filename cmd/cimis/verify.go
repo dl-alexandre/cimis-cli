@@ -63,6 +63,11 @@ func runVerify(dataDir string) error {
 				continue
 			}
 
+			if _, err := loadRain(filePath); err != nil {
+				fmt.Printf("FAIL: %s - precipitation error: %v\n", filePath, err)
+				failed++
+				continue
+			}
 			fmt.Printf("OK: %s (station %d)\n", filePath, stationID)
 			verified++
 		}

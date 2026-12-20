@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,6 +76,14 @@ jobs:
         run: go mod download
         env:
           GOPRIVATE: github.com/dl-alexandre/*
+
+      - name: Install Zig for Linux and Windows SQLite builds
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          python="$RUNNER_TEMP/zig/bin/python"
+          "$python" -m pip install ziglang==0.14.1
+          "$python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
 
       - name: Run GoReleaser
         if: steps.published.outputs.skip != 'true'

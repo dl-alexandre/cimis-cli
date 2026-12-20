@@ -78,7 +78,7 @@ func normalizeLegacyFlags(args []string) []string {
 		"stations": {}, "year": {}, "start": {}, "end": {}, "concurrency": {}, "gzip": {}, "format": {}, "dry-run": {},
 		"perf": {}, "allocs": {}, "retries": {}, "out": {}, "compression": {}, "cache": {}, "cpu": {}, "heap": {},
 		"goroutines": {}, "mutex": {}, "duration": {}, "server": {}, "stats": {},
-		"name": {}, "cron": {}, "kc": {}, "effective-rainfall-mm": {}, "days-back": {},
+		"name": {}, "cron": {}, "kc": {}, "effective-rainfall-mm": {}, "days-back": {}, "cdec-station": {}, "refresh-precip": {},
 	}
 	normalized := make([]string, len(args))
 	for i, arg := range args {
