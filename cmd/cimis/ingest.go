@@ -42,11 +42,13 @@ func runIngestOptions(dataDir, appKey string, options IngestCmd) error {
 	if err != nil {
 		return err
 	}
-	if options.Year == 0 {
-		options.Year = time.Now().Year()
-	}
 
-	// Initialize components
+	startDate, endDate, err := dailyYearRange(options.Year, time.Now())
+	if err != nil {
+		return err
+	}
+	options.Year = startDate.Year()
+
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		return fmt.Errorf("failed to create data directory: %w", err)
 	}
@@ -78,8 +80,6 @@ func runIngestOptions(dataDir, appKey string, options IngestCmd) error {
 
 	// Fetch daily data for the year using optimized streaming client
 	client := newOptimizedAPIClient(appKey)
-	startDate := time.Date(options.Year, 1, 1, 0, 0, 0, 0, time.UTC)
-	endDate := time.Date(options.Year, 12, 31, 0, 0, 0, 0, time.UTC)
 
 	fmt.Printf("Fetching daily data for station %d, year %d...\n", options.Station, options.Year)
 	records, fetchMetrics, err := client.FetchDailyDataStreaming(options.Station, api.FormatCIMISDate(startDate), api.FormatCIMISDate(endDate))
@@ -111,4 +111,22 @@ func runIngestOptions(dataDir, appKey string, options IngestCmd) error {
 	fmt.Printf("  Compressed: %d bytes (%.2fx ratio)\n", chunkInfo.FileSize, chunkInfo.CompressionRatio)
 	fmt.Printf("  Stored in: %s\n", chunkInfo.FilePath)
 	return nil
+}
+
+// CIMIS rejects future dates. Date labels follow fixed Pacific standard time,
+// and the gauge needs the following midnight to supply a complete day.
+func dailyYearRange(year int, now time.Time) (time.Time, time.Time, error) {
+	y, m, d := now.In(time.FixedZone("PST", -8*60*60)).Date()
+	last := time.Date(y, m, d-1, 0, 0, 0, 0, time.UTC)
+	if year == 0 {
+		year = last.Year()
+	}
+	start := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+	if start.After(last) {
+		return time.Time{}, time.Time{}, fmt.Errorf("no complete days in %d yet", year)
+	}
+	if year < last.Year() {
+		last = time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	return start, last, nil
 }

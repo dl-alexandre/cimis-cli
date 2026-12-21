@@ -377,7 +377,7 @@ func writeWeatherExport(w io.Writer, records []weatherExportRecord, format strin
 	}
 	cw := csv.NewWriter(w)
 	if err := cw.Write([]string{"station_id", "date", "temperature_c", "reference_et_mm", "wind_speed_m_s", "relative_humidity_percent", "solar_radiation_mj_m2",
-		"precipitation_mm", "precipitation_source", "cimis_precipitation_mm", "cimis_precipitation_qc", "cdec_station", "cdec_precipitation_qc"}); err != nil {
+		"precipitation_mm", "precipitation_source", "cimis_precipitation_mm", "cimis_precipitation_qc", "cdec_station", "cdec_precipitation_qc", "cdec_precipitation_mm", "precipitation_anomaly"}); err != nil {
 		return err
 	}
 	for _, record := range records {
@@ -388,7 +388,7 @@ func writeWeatherExport(w io.Writer, records []weatherExportRecord, format strin
 			strconv.FormatFloat(record.WindSpeedMS, 'f', 1, 64),
 			strconv.Itoa(int(record.RelativeHumidity)),
 			strconv.FormatFloat(record.SolarRadiationMJ, 'f', 1, 64),
-			rainNumber(record.MM), record.Source, rainNumber(record.CIMISMM), record.CIMISQC, record.Gauge, record.GaugeQC,
+			rainNumber(record.MM), record.Source, rainNumber(record.CIMISMM), record.CIMISQC, record.Gauge, record.GaugeQC, rainNumber(record.GaugeMM), record.Anomaly,
 		}
 		if err := cw.Write(row); err != nil {
 			return err

@@ -52,9 +52,12 @@ func runIngestOptimizedOptions(dataDir, appKey string, options IngestOptCmd) err
 	if err != nil {
 		return err
 	}
-	if options.Year == 0 {
-		options.Year = time.Now().Year()
+
+	startDate, endDate, err := dailyYearRange(options.Year, time.Now())
+	if err != nil {
+		return err
 	}
+	options.Year = startDate.Year()
 
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		return fmt.Errorf("failed to create data directory: %w", err)
@@ -68,8 +71,6 @@ func runIngestOptimizedOptions(dataDir, appKey string, options IngestOptCmd) err
 	defer store.Close()
 
 	client := newAPIClient(appKey)
-	startDate := time.Date(options.Year, 1, 1, 0, 0, 0, 0, time.UTC)
-	endDate := time.Date(options.Year, 12, 31, 0, 0, 0, 0, time.UTC)
 
 	fmt.Printf("Fetching daily data for station %d, year %d...\n", options.Station, options.Year)
 	apiRecords, err := client.FetchDailyData(options.Station, api.FormatCIMISDate(startDate), api.FormatCIMISDate(endDate))

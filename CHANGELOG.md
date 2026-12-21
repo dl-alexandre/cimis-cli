@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0]
+
+- Read the CIMIS API's `(mm)` units and stop year requests at the last completed PST day.
+- Screen paired rainfall and large CDEC fallbacks using agweather-go v0.2.0.
+- Expose raw gauge amounts and review flags in queries, CSV, JSON and irrigation reports. Refresh existing daily data with `ingest --refresh-precip`.
+
 ## [0.2.0] - 2026-12-20
 
 - Preserve daily rainfall, measured zeros, quality flags and sources in

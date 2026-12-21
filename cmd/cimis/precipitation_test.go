@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dl-alexandre/agweather-go"
 	"github.com/dl-alexandre/agweather-go/cdec"
 	"github.com/dl-alexandre/cimis-cli/internal/api"
 	"github.com/dl-alexandre/cimis-tsdb/types"
@@ -22,7 +23,7 @@ func mockDailyRain(t *testing.T) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		fmt.Fprint(w, `{"Data":{"Providers":[{"Records":[
-          {"Date":"2026-12-14","DayPrecip":{"Value":"0","Qc":" ","Unit":"mm"}},
+          {"Date":"2026-12-14","DayPrecip":{"Value":"0","Qc":" ","Unit":"(mm)"}},
           {"Date":"2026-12-15","DayPrecip":{"Value":"5.6","Qc":"Y"},"DayAsceEto":{"Value":"2.0"}},
           {"Date":"2026-12-16","DayPrecip":{"Value":"","Qc":"M"}},
           {"Date":"2026-12-17","DayPrecip":{"Value":"0.1","Qc":"H"}},
@@ -35,7 +36,9 @@ func mockDailyRain(t *testing.T) {
 	old := fetchGaugeRain
 	t.Cleanup(func() { fetchGaugeRain = old })
 	fetchGaugeRain = func(station string, start, end time.Time) (map[string]cdec.GaugeDay, error) {
-		if station != "DR2" || start.Format(time.DateOnly) != "2026-12-16" || (end.Format(time.DateOnly) != "2026-12-19" && !end.Equal(start)) {
+		full := start.Format(time.DateOnly) == "2026-12-14" && end.Format(time.DateOnly) == "2026-12-19"
+		single := start.Format(time.DateOnly) == "2026-12-16" && end.Equal(start)
+		if station != "DR2" || !full && !single {
 			t.Errorf("unexpected CDEC request %s %s %s", station, start, end)
 		}
 		return map[string]cdec.GaugeDay{
@@ -82,6 +85,9 @@ func TestPrecipitationRoundTrip(t *testing.T) {
 			if r := days["2026-12-17"]; r.Gauge != "DR2" || r.CIMISQC != "H" || rainNumber(r.CIMISMM) != "0.1" {
 				t.Fatalf("lost provenance: %+v", r)
 			}
+			if d := days["2026-12-14"]; d.Anomaly != weather.GaugeDisagreement || rainNumber(d.GaugeMM) != "99" {
+				t.Fatal(d)
+			}
 			if days["2026-12-19"].GaugeQC != "reset" {
 				t.Fatal("lost reset flag")
 			}
@@ -93,7 +99,7 @@ func TestPrecipitationRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			csv, err := os.ReadFile(out)
-			if err != nil || !bytes.Contains(csv, []byte(",4.572,CDEC,,M,DR2,")) || !bytes.Contains(csv, []byte(",0,CIMIS,0,")) {
+			if err != nil || !bytes.Contains(csv, []byte(",4.572,CDEC,,M,DR2,")) || !bytes.Contains(csv, []byte(",0,CIMIS,0,,DR2,,99,gauge_disagreement")) {
 				t.Fatalf("export %s: %v", csv, err)
 			}
 			output := captureStdout(t, func() {
@@ -161,10 +167,9 @@ func TestRainFallbackUnavailable(t *testing.T) {
 		{Date: "2026-12-15", DayPrecip: &api.MeasurementValue{Value: "0"}},
 		{Date: "2026-12-16", DayPrecip: &api.MeasurementValue{Qc: "M"}},
 	}, 263)
-	collectRain(rows[:1], "DR2")
 	collectRain(rows, "")
 	if calls != 0 {
-		t.Fatal("unexpected CDEC request for valid or disabled station")
+		t.Fatal("unexpected CDEC request for disabled station")
 	}
 	days := collectRain(rows, "DR2")
 	if r := days["2026-12-16"]; calls != 1 || r.MM != nil || r.Source != "" || r.GaugeQC != "unavailable" || r.CIMISQC != "M" {
@@ -191,5 +196,65 @@ func TestRainSelection(t *testing.T) {
 	}
 	if err := runFetchStreaming(t.TempDir(), "key", []string{"--stations", "2,263", "--cdec-station", "DR2"}); err == nil {
 		t.Fatal("one explicit gauge for multiple stations")
+	}
+}
+
+func TestDailyYearRange(t *testing.T) {
+	now := time.Date(2026, 12, 20, 7, 59, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		year int
+		now  time.Time
+		want string
+	}{
+		{2026, now, "2026-12-18"},
+		{0, now.Add(time.Minute), "2026-12-19"},
+		{2025, now, "2025-12-31"},
+		{0, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC), "2026-12-31"},
+	} {
+		first, last, err := dailyYearRange(tc.year, tc.now)
+		if err != nil || last.Format(time.DateOnly) != tc.want || first.Format(time.DateOnly) != tc.want[:4]+"-01-01" {
+			t.Fatalf("year %d on %v: %v to %v, %v", tc.year, tc.now, first, last, err)
+		}
+	}
+	if _, _, err := dailyYearRange(2027, now); err == nil {
+		t.Fatal("accepted future year")
+	}
+}
+
+func TestScreenFallbackOnRefresh(t *testing.T) {
+	mockDailyRain(t)
+	prev := fetchObserverRain
+	t.Cleanup(func() { fetchObserverRain = prev })
+	fetchGaugeRain = func(string, time.Time, time.Time) (map[string]cdec.GaugeDay, error) {
+		return map[string]cdec.GaugeDay{"2026-12-16": {MM: 25.654}}, nil
+	}
+	fetchObserverRain = func(id string, _, _ time.Time) (map[string]weather.Observation, error) {
+		if id != "US1CADN0006" {
+			t.Fatal(id)
+		}
+		z := 0.
+		return map[string]weather.Observation{"2026-12-15": {MM: &z}, "2026-12-16": {MM: &z}, "2026-12-17": {MM: &z}}, nil
+	}
+	dir := t.TempDir()
+	ts := types.TimeToDaysSinceEpoch(time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC))
+	addDailyFixture(t, dir, 263, []types.DailyRecord{{StationID: 263, Timestamp: ts}})
+	path := dailyPath(dir, 263, 2026)
+	date := "2026-12-16"
+	mm := 25.654
+	if err := saveRain(path, dailyRain{date: {MM: &mm, Source: "CDEC"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := runIngest(dir, "key", []string{"--station", "263", "--year", "2026", "--refresh-precip"}); err != nil {
+			t.Fatal(err)
+		}
+		days, err := loadRain(path)
+		d := days[date]
+		if err != nil || d.MM != nil || d.Source != "" || rainNumber(d.GaugeMM) != "25.654" || d.Anomaly != weather.DryObserverWindow {
+			t.Fatalf("%+v %v", d, err)
+		}
+		fetchObserverRain = func(string, time.Time, time.Time) (map[string]weather.Observation, error) {
+			return nil, errors.New("offline")
+		}
 	}
 }
