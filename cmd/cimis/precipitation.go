@@ -19,6 +19,7 @@ import (
 )
 
 var fetchGaugeRain = cdec.FetchGaugeRain
+var fetchObserverRain = weather.NewSources("").ObserverRain
 var rainGauge = weather.DefaultCatalog().RainGauge
 var cimisRain = weather.CIMISRain
 
@@ -33,13 +34,11 @@ func collectRain(rows api.DailyObservations, gauge string) dailyRain {
 		day := api.Epoch.AddDate(0, 0, int(row.Timestamp))
 		rain := cimisRain(row.DayPrecip)
 		days[day.Format(time.DateOnly)] = rain
-		if rain.MM == nil {
-			if first.IsZero() || day.Before(first) {
-				first = day
-			}
-			if day.After(last) {
-				last = day
-			}
+		if first.IsZero() || day.Before(first) {
+			first = day
+		}
+		if day.After(last) {
+			last = day
 		}
 	}
 	if gauge == "" || first.IsZero() {
@@ -49,19 +48,54 @@ func collectRain(rows api.DailyObservations, gauge string) dailyRain {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: CDEC %s unavailable: %v\n", gauge, err)
 	}
+	// Check paired days too. Only large fallback candidates need NOAA.
+	needsObserver := false
 	for date, rain := range days {
-		if rain.MM != nil {
-			continue
-		}
 		r, ok := readings[date]
 		if err != nil {
 			r.Flag = "unavailable"
 		} else if !ok {
 			r.Flag = "missing"
 		}
-		days[date] = rain.WithGauge(gauge, r)
+		out := rain.WithGauge(gauge, r)
+		days[date] = out
+		needsObserver = needsObserver || weather.NeedsObserverCheck(rain.MM, out.GaugeMM)
+	}
+	var observers map[string]weather.Observation
+	if needsObserver {
+		if id := observerStation(rows[0].StationID, gauge); id != "" {
+			obs, err := fetchObserverRain(id, first, last)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: NOAA %s unavailable: %v\n", id, err)
+			} else {
+				observers = obs
+			}
+		}
+	}
+	count := 0
+	for date, rain := range days {
+		rain.Screen(date, observers)
+		if rain.Anomaly != "" {
+			count++
+		}
+		days[date] = rain
+	}
+	if count > 0 {
+		fmt.Fprintf(os.Stderr, "Warning: %d precipitation anomalies for station %d. See precipitation_anomaly in the export.\n", count, rows[0].StationID)
 	}
 	return days
+}
+
+func observerStation(station uint16, gauge string) string {
+	for _, site := range weather.DefaultCatalog() {
+		primary, _ := site.Station(weather.CIMIS)
+		secondary, _ := site.Station(weather.CDEC)
+		if primary.ID == strconv.Itoa(int(station)) && secondary.ID == gauge {
+			observer, _ := site.Station(weather.NOAA)
+			return observer.ID
+		}
+	}
+	return ""
 }
 
 func dailyPath(dir string, station uint16, year int) string {
@@ -118,7 +152,16 @@ func refreshRain(dir string, station uint16, year int, rows api.DailyObservation
 	updated := 0
 	for date, rain := range collectRain(matching, gauge) {
 		previous := days[date]
-		if previous.MM != nil && (rain.MM == nil || (previous.Source == "CIMIS" && rain.Source != "CIMIS")) {
+		// A confirmed dry observer window can invalidate an older fallback.
+		// Neither a transient outage nor a fallback can replace good CIMIS data.
+		if previous.Source == weather.CIMIS && previous.MM != nil && rain.Source != weather.CIMIS {
+			continue
+		}
+		if previous.MM != nil && rain.MM == nil && rain.Anomaly != weather.DryObserverWindow {
+			continue
+		}
+		if previous.Anomaly == weather.DryObserverWindow && rain.Source != weather.CIMIS &&
+			(rain.GaugeMM == nil || rain.Anomaly == weather.UnverifiedGauge) {
 			continue
 		}
 		days[date] = rain

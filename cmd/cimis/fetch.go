@@ -115,9 +115,6 @@ func runFetchStreamingOptions(dataDir, appKey string, options FetchStreamingCmd)
 	if appKey == "" {
 		return fmt.Errorf("CIMIS app key required (use -app-key flag or CIMIS_APP_KEY env var)")
 	}
-	if options.Year == 0 {
-		options.Year = time.Now().Year()
-	}
 
 	if options.Stations == "" {
 		return fmt.Errorf("stations required (-stations flag)")
@@ -159,8 +156,10 @@ func runFetchStreamingOptions(dataDir, appKey string, options FetchStreamingCmd)
 			return fmt.Errorf("invalid end date: %w", err)
 		}
 	} else {
-		startDate = time.Date(options.Year, 1, 1, 0, 0, 0, 0, time.UTC)
-		endDate = time.Date(options.Year, 12, 31, 0, 0, 0, 0, time.UTC)
+		startDate, endDate, err = dailyYearRange(options.Year, time.Now())
+		if err != nil {
+			return err
+		}
 	}
 
 	if options.Format != "v1" && options.Format != "v2" {

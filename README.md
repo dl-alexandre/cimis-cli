@@ -82,7 +82,7 @@ cimis verify
 
 Use the CIMIS API key from setup for ingestion. On Smith River station 263,
 the CLI automatically checks [Dr Fine Bridge 2 (DR2)](https://cdec.water.ca.gov/dynamicapp/staMeta?station_id=DR2)
-for gaps in daily precipitation. CDEC needs no additional key. Other CIMIS
+for differences and gaps in daily precipitation. CDEC needs no additional key. Other CIMIS
 stations use CIMIS alone unless you select a nearby gauge.
 
 ```bash
@@ -116,9 +116,19 @@ cimis export --stations 263 --start 2026-12-13 --end 2026-12-19 --format json
 Daily queries, CSV/JSON exports and irrigation reports show the selected
 rainfall and source. Exports and reports include `precipitation_mm`,
 `precipitation_source`, `cimis_precipitation_mm`, `cimis_precipitation_qc`,
-`cdec_station` and `cdec_precipitation_qc`. Unknown amounts are blank in CSV
+`cdec_station`, `cdec_precipitation_qc`, `cdec_precipitation_mm` and `precipitation_anomaly`. Unknown amounts are blank in CSV
 and `null` in JSON. Measured rainfall is separate from the effective rainfall
 used in irrigation calculations.
+
+#### Screening rainfall
+
+CIMIS remains primary. A configured CDEC station is checked on all stored dates, including days with CIMIS rain. The following local review flags are separate from provider QC.
+
+- `gauge_disagreement` means one station recorded at least 10 mm while the other recorded at most 1 mm. The readings alone cannot determine which station was right.
+- When CDEC would fill at least 10 mm, a known station pair also checks the nearby NOAA observer on that date and both neighboring dates. Any valid reading over 1 mm supports retaining the fallback. NOAA is never used as the stored amount.
+- `dry_noaa_window` withholds the fallback if all three days are at most 1 mm, counting traces as dry. The raw gauge amount is preserved. `unverified_cdec` keeps the fallback with a warning when evidence is incomplete and there is no wet observation.
+
+Use `ingest --refresh-precip` with the station and year to screen previously stored dates. Year requests stop at the last completed day in Pacific standard time. Refresh does not append dates or modify the compressed weather measurements.
 
 ### Advanced Features
 
