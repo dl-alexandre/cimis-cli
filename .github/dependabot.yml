@@ -1,8 +1,17 @@
 version: 2
 
+registries:
+  cimis-tsdb:
+    type: git
+    url: https://github.com/dl-alexandre/cimis-tsdb
+    username: dl-alexandre
+    password: ${{secrets.CIMIS_TSDB_READ_TOKEN}}
+
 updates:
   - package-ecosystem: "gomod"
     directory: "/"
+    registries:
+      - cimis-tsdb
     schedule:
       interval: "weekly"
       day: "monday"
